@@ -18,7 +18,7 @@
     async function cnnPart(image) {
         if (!image) return null;
         try { return Object.assign({ available: true }, await CNN.classify(image)); }
-        catch (e) { if (e instanceof E && (e.code === 'model_not_trained' || e.code === 'tf_missing')) return { available: false, error: e.code, message: e.message }; throw e; }
+        catch (e) { if (e instanceof E && (e.code === 'model_not_trained' || e.code === 'tf_missing' || e.code === 'not_curly_lettuce')) return { available: false, error: e.code, message: e.message }; throw e; }
     }
 
     /* image: Blob/File | {ip} | null. Setara POST /api/scan/combine. */
