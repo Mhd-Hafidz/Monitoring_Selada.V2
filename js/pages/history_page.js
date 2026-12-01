@@ -94,7 +94,7 @@
             var settings = core.settings();
             var lstmCurrent = getLSTMStage(settings.plantDate, settings.harvestDay);
             var cnnCurrent = getLatestCNN();
-            var modeName = core.mode() === 'demo' ? 'Demo' : 'Firebase';
+            var modeName = 'Firebase';
 
             // Masukkan data baru dari core hist
             for (var i = h.length - 1; i >= 0; i--) {
