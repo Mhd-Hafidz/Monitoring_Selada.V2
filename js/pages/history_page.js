@@ -3,6 +3,8 @@
     'use strict';
 
     var STORAGE_KEY = 'selada_history_records_v1';
+    var CUTOFF_KEY = 'selada_history_cutoff_v1';
+    var RESET_FLAG = 'selada_history_reset_20261201';
     var MAX_RECORDS = 1440;
     var PAGE_SIZE = 15;
 
@@ -57,8 +59,20 @@
         var currentPage = 1;
         var searchTerm = '';
         var initialized = false;
+        var cutoff = 0; // hanya data sensor dengan waktu > cutoff yang masuk riwayat
+
+        function saveCutoff() { try { localStorage.setItem(CUTOFF_KEY, String(cutoff)); } catch (e) { } }
 
         function loadSavedRecords() {
+            try { cutoff = Number(localStorage.getItem(CUTOFF_KEY)) || 0; } catch (e) { cutoff = 0; }
+            // Reset sekali: kosongkan seluruh riwayat lama, mulai dari 0
+            try {
+                if (!localStorage.getItem(RESET_FLAG)) {
+                    localStorage.removeItem(STORAGE_KEY);
+                    cutoff = Date.now(); saveCutoff();
+                    localStorage.setItem(RESET_FLAG, '1');
+                }
+            } catch (e) { }
             try {
                 var raw = localStorage.getItem(STORAGE_KEY);
                 if (raw) {
@@ -99,7 +113,7 @@
             // Masukkan data baru dari core hist
             for (var i = h.length - 1; i >= 0; i--) {
                 var row = h[i];
-                if (!existingTimestamps.has(row.t)) {
+                if (row.t > cutoff && !existingTimestamps.has(row.t)) {
                     records.unshift({
                         t: row.t,
                         tanah: Number(row.tanah) || 0,
@@ -261,6 +275,9 @@
             if (!confirm('Hapus seluruh riwayat data sensor & analisis?')) return;
             records = [];
             try { localStorage.removeItem(STORAGE_KEY); } catch (e) { }
+            // Data sensor yang sudah ada tidak dimasukkan lagi; riwayat mulai dari 0
+            var h = core.hist() || [];
+            cutoff = Math.max(Date.now(), h.length ? h[h.length - 1].t : 0); saveCutoff();
             currentPage = 1;
             renderTable();
             core.toast('Seluruh riwayat histori berhasil dihapus.');
