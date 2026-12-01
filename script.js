@@ -7,7 +7,7 @@
     var KEY = 'selada-dash-v3';
     var DEF = {
         firebase: 'https://smart-farming-selada-default-rtdb.asia-southeast1.firebasedatabase.app/kelompok2.json',
-        poll: 2000, fetchN: 1440, unit: 'C', clock: '24', theme: 'system', forceDemo: false,
+        poll: 2000, fetchN: 1440, unit: 'C', clock: '24', theme: 'system',
         ver: 3, dry: 65, wet: 78, camIp: '', portalIp: '192.168.4.2',
         reportEmail: 'yahyailham897@gmail.com', reportEmail2: '', reportEmail3: '',
         plantDate: '', harvestDay: 42,
@@ -141,29 +141,6 @@
         } finally { clearTimeout(to); }
     }
 
-    /* demo data */
-    var demo = { soil: 0, temp: 0, hum: 0, boost: 0 };
-    function demoStep(t) {
-        var pump = demo.soil <= S.dry;
-        if (pump) { demo.soil += 0.8 + Math.random() * 0.4; demo.boost = 8; }
-        else if (demo.boost > 0) { demo.soil += 0.5; demo.boost--; }
-        else demo.soil -= 0.06 + Math.random() * 0.06;
-        demo.soil = Math.max(20, Math.min(98, demo.soil));
-        demo.temp += (Math.random() - 0.5) * 0.2 + (28.4 - demo.temp) * 0.03;
-        demo.hum += (Math.random() - 0.5) * 0.5 + (66 - demo.hum) * 0.03;
-        return { t: t, suhu: demo.temp, udara: demo.hum, tanah: demo.soil };
-    }
-    function demoRows(n) {
-        var now = Date.now(), rows = [];
-        for (var i = n - 1; i >= 0; i--) rows.push(demoStep(now - i * 1000));
-        return rows;
-    }
-    function startDemo() {
-        mode = 'demo'; hist = []; net = true;
-        merge(demoRows(Math.min(S.fetchN, 600)));
-        $('#notice').hidden = S.forceDemo;
-    }
-
     function merge(rows) {
         var lt = hist.length ? last().t : 0, added = [];
         rows.forEach(function (r) { if (r.t > lt) { hist.push(r); added.push(r); lt = r.t; } });
@@ -171,9 +148,7 @@
     }
 
     async function poll() {
-        if (mode === 'demo') {
-            if (S.forceDemo) merge(demoRows(Math.max(1, Math.round(S.poll / 1000))));
-        } else {
+        {
             try {
                 var n = hist.length ? Math.min(600, Math.max(20, Math.ceil((Date.now() - last().t) / 1000) + 6)) : S.fetchN;
                 var rows = await fetchRows(S.firebase, n);
@@ -294,8 +269,8 @@
     function pumpState() {
         var r = last();
         if (!r) return { known: false, on: false, text: 'Belum ada data', src: 'none', detail: 'Menunggu pembacaan sensor.' };
-        var device = r.pump !== undefined, src = mode === 'demo' ? 'demo' : (device ? 'device' : 'inferred');
-        var srcTxt = src === 'demo' ? 'Data contoh (bukan perangkat sungguhan)' : (device ? 'Dilaporkan perangkat' : 'Disimpulkan: tanah ' + (rowOn(r) ? 'pada/di bawah' : 'di atas') + ' batas kering ' + S.dry + '%');
+        var device = r.pump !== undefined, src = device ? 'device' : 'inferred';
+        var srcTxt = (device ? 'Dilaporkan perangkat' : 'Disimpulkan: tanah ' + (rowOn(r) ? 'pada/di bawah' : 'di atas') + ' batas kering ' + S.dry + '%');
         if (mode === 'live' && (Date.now() - r.t) / 1000 > S.rules.off.v)
             return { known: false, on: false, text: 'Tidak diketahui', src: src, detail: 'Perangkat offline; status terakhir tidak bisa dipastikan.', last: rowOn(r) };
         var on = rowOn(r), since = r.t;
@@ -392,10 +367,6 @@
         if (hTime) hTime.textContent = timeStr;
         if (hDate) hDate.textContent = dateStr;
 
-        var dbTime = $('#dbClockTime'), dbDate = $('#dbClockDate');
-        if (dbTime) dbTime.textContent = timeStr;
-        if (dbDate) dbDate.textContent = dateStr;
-
         var repTs = $('#reportTimestampDisplay');
         if (repTs) repTs.textContent = dateStr + ' pukul ' + h + '.' + m + '.' + s;
     }
@@ -405,8 +376,7 @@
     /* ================= Render Header ================= */
     function renderHeader() {
         var c = $('#conn'), r = last(), s = 'live', m = 'Langsung dari Firebase';
-        if (mode === 'demo') { s = 'demo'; m = 'Data contoh'; }
-        else if (mode === 'live') {
+        if (mode === 'live') {
             if (!r) { s = 'live'; m = 'Firebase RTDB Aktif (STANDBY)'; }
             else { s = 'live'; m = 'Langsung dari Firebase'; }
         }
@@ -438,14 +408,6 @@
             }
             if ($('#dbAgeProgressFill')) $('#dbAgeProgressFill').style.width = '0%';
             if ($('#dbAgePctText')) $('#dbAgePctText').textContent = 'STANDBY: 0% Menuju Panen';
-
-            if ($('#dbTotalDataCount')) $('#dbTotalDataCount').textContent = 'STANDBY: 0 / 1440 Data';
-            if ($('#dbMaturityTag')) {
-                $('#dbMaturityTag').textContent = 'STANDBY (0% Data Sensor)';
-                $('#dbMaturityTag').style.background = 'rgba(100, 116, 139, 0.15)';
-                $('#dbMaturityTag').style.borderColor = 'rgba(100, 116, 139, 0.4)';
-                $('#dbMaturityTag').style.color = '#94a3b8';
-            }
 
             $('#dbSoil').textContent = '0 %';
             $('#dbSoilStatus').textContent = 'STANDBY (0%)';
@@ -506,11 +468,6 @@
             $('#dbSysCycles').textContent = '0 kali';
             $('#dbSysOn').textContent = '0s';
 
-            var dbTbody = $('#dbRecentTableBody');
-            if (dbTbody) {
-                dbTbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted);font-size:12px">' +
-                    '📡 Firebase RTDB Aktif (STANDBY). Wadah 1440 data disiapkan (0 / 1440). Menunggu alat ESP32 mengirim data sensor…</td></tr>';
-            }
             return;
         }
 
@@ -518,7 +475,7 @@
         var zColor = 'var(' + ZN[z].v + ')';
 
         // Umur Tanaman & Tahap Kematangan
-        var hst = S.plantDate ? Math.max(0, Math.floor((Date.now() - new Date(S.plantDate).getTime()) / 86400000)) : 25;
+        var hst = S.plantDate ? Math.max(0, Math.floor((Date.now() - new Date(S.plantDate).getTime()) / 86400000)) : 0;
         var targetHST = S.harvestDay || 42;
         var matPct = Math.min(100, Math.round((hst / targetHST) * 100));
         var stageName = matPct < 65 ? 'Masa Pertumbuhan' : (matPct < 85 ? 'Mendekati Panen' : 'Siap Panen');
@@ -527,30 +484,11 @@
         if ($('#dbAgeHstVal')) $('#dbAgeHstVal').textContent = hst + ' HST';
         if ($('#dbAgeTargetVal')) $('#dbAgeTargetVal').textContent = targetHST;
         if ($('#dbAgeStagePill')) {
-            $('#dbAgeStagePill').textContent = stageName;
+            $('#dbAgeStagePill').textContent = S.plantDate ? stageName : 'Tanggal tanam belum diatur';
             $('#dbAgeStagePill').style.setProperty('--z', 'var(' + stageColor + ')');
         }
         if ($('#dbAgeProgressFill')) $('#dbAgeProgressFill').style.width = matPct + '%';
-        if ($('#dbAgePctText')) $('#dbAgePctText').textContent = matPct + '% Menuju Panen';
-
-        // Total data counter & tingkat kematangan horizontal bar
-        if ($('#dbTotalDataCount')) $('#dbTotalDataCount').textContent = hist.length + ' / 1440 Data';
-        if ($('#dbMaturityTag')) {
-            $('#dbMaturityTag').textContent = stageName + ' (' + matPct + '%)';
-            if (stageName === 'Siap Panen') {
-                $('#dbMaturityTag').style.background = 'rgba(239, 68, 68, 0.15)';
-                $('#dbMaturityTag').style.borderColor = 'rgba(239, 68, 68, 0.4)';
-                $('#dbMaturityTag').style.color = '#f87171';
-            } else if (stageName === 'Mendekati Panen') {
-                $('#dbMaturityTag').style.background = 'rgba(234, 179, 8, 0.15)';
-                $('#dbMaturityTag').style.borderColor = 'rgba(234, 179, 8, 0.4)';
-                $('#dbMaturityTag').style.color = '#facc15';
-            } else {
-                $('#dbMaturityTag').style.background = 'rgba(16, 185, 129, 0.15)';
-                $('#dbMaturityTag').style.borderColor = 'rgba(16, 185, 129, 0.4)';
-                $('#dbMaturityTag').style.color = '#34d399';
-            }
-        }
+        if ($('#dbAgePctText')) $('#dbAgePctText').textContent = S.plantDate ? matPct + '% Menuju Panen' : 'Atur tanggal tanam di Pengaturan';
 
         // Status strip
         $('#dbSoil').textContent = num(r.tanah, 0) + ' %';
@@ -593,9 +531,9 @@
         // Conn status strip
         var dbConn = $('#dbConn');
         if (dbConn) {
-            var cs = mode === 'demo' ? 'demo' : (mode === 'live' && net ? 'live' : 'bad');
+            var cs = (mode === 'live' && net ? 'live' : 'bad');
             dbConn.dataset.s = cs;
-            $('#dbConnText').textContent = mode === 'demo' ? 'Data contoh' : (net ? 'Firebase' : 'Gagal');
+            $('#dbConnText').textContent = (net ? 'Firebase' : 'Gagal');
         }
 
         // Cards
@@ -629,33 +567,12 @@
         $('#dbPumpDetail').textContent = ps.detail;
 
         // System
-        $('#dbSysSrc').textContent = mode === 'demo' ? 'Data contoh' : 'Firebase';
+        $('#dbSysSrc').textContent = 'Firebase';
         $('#dbSysLast').textContent = fmtT(r.t);
         $('#dbSysCount').textContent = hist.length;
         var pst = pumpStats(hist);
         $('#dbSysCycles').textContent = pst.cycles + ' kali';
         $('#dbSysOn').textContent = dur(pst.on);
-
-        // Render Riwayat Monitoring Terbaru (Realtime Sensor Log Table)
-        var dbTbody = $('#dbRecentTableBody');
-        if (dbTbody && hist.length > 0) {
-            var recentRows = hist.slice(-10).reverse();
-            var hRows = '';
-            recentRows.forEach(function (row) {
-                var rz = zone(row.tanah);
-                var pOn = rowOn(row);
-                var pumpBadge = pOn ? '<span class="pill" style="--z:var(--dry)">Menyala</span>' : '<span class="pill" style="--z:var(--ok)">Mati</span>';
-                hRows += '<tr>' +
-                    '<td style="font-family:var(--f-mono)">' + fmtT(row.t) + '</td>' +
-                    '<td><b>' + num(row.tanah, 0) + ' %</b> ' + pillHTML(rz) + '</td>' +
-                    '<td>' + num(tc(row.suhu), 1) + ' ' + tu() + '</td>' +
-                    '<td>' + num(row.udara, 0) + ' %</td>' +
-                    '<td>' + pumpBadge + '</td>' +
-                    '<td><span class="pill" style="--z:var(' + stageColor + ')">' + stageName + '</span></td>' +
-                    '</tr>';
-            });
-            dbTbody.innerHTML = hRows;
-        }
     }
 
     /* ================= Render All ================= */
@@ -749,6 +666,28 @@
         camStop();
     }
     var gallery = [];
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+    /* Unduh isi canvas sebagai JPG bernama selada_YYYYMMDD_HHMMSS.jpg */
+    function downloadFrame(c, t) {
+        var d = new Date(t || Date.now()), name = 'selada_' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + '.jpg';
+        try {
+            c.toBlob(function (blob) {
+                if (!blob) { toast('Gambar gagal dibuat untuk diunduh.'); return; }
+                var url = URL.createObjectURL(blob), a = document.createElement('a');
+                a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+                toast('Gambar tanaman diunduh: ' + name);
+            }, 'image/jpeg', 0.95);
+        } catch (e) {
+            toast('Browser memblokir pengunduhan karena kamera tidak mengizinkan CORS. Aktifkan header Access-Control-Allow-Origin pada firmware ESP32-CAM, atau gunakan klik kanan > simpan gambar.');
+        }
+    }
+    function grabFrame() {
+        if (camimg.hidden || !camimg.naturalWidth) { toast('Belum ada gambar dari kamera. Hubungkan ESP32-CAM terlebih dahulu.'); return null; }
+        var c = document.createElement('canvas'); c.width = camimg.naturalWidth; c.height = camimg.naturalHeight;
+        try { c.getContext('2d').drawImage(camimg, 0, 0); } catch (e) { toast('Foto gagal diambil.'); return null; }
+        return c;
+    }
     function renderGallery() {
         var g = $('#gallery'); g.innerHTML = '';
         gallery.forEach(function (it, i) {
@@ -756,7 +695,10 @@
             var cap = document.createElement('figcaption'); var sp = document.createElement('span'); sp.textContent = fmtT(it.t);
             var b = document.createElement('button'); b.className = 'btn ghost small'; b.type = 'button'; b.textContent = 'Hapus';
             b.addEventListener('click', function () { gallery.splice(i, 1); renderGallery(); });
-            cap.appendChild(sp); cap.appendChild(b); f.appendChild(cap); g.appendChild(f);
+            var dl = document.createElement('button'); dl.className = 'btn ghost small'; dl.type = 'button'; dl.textContent = 'Unduh'; dl.title = 'Unduh gambar tanaman ini';
+            dl.addEventListener('click', function () { downloadFrame(it.c, it.t); });
+            var acts = document.createElement('span'); acts.style.cssText = 'display:inline-flex;gap:4px'; acts.appendChild(dl); acts.appendChild(b);
+            cap.appendChild(sp); cap.appendChild(acts); f.appendChild(cap); g.appendChild(f);
         });
         $('#galEmpty').hidden = gallery.length > 0; $('#galClear').hidden = gallery.length === 0;
     }
@@ -846,7 +788,6 @@
         $('#setUrl').value = S.firebase;
         $('#setPoll').value = String(S.poll);
         $('#setFetchN').value = String(S.fetchN);
-        $('#setDemo').checked = S.forceDemo;
         $('#setDry').value = S.dry;
         $('#setWet').value = S.wet;
         $('#setUnit').value = S.unit;
@@ -861,7 +802,7 @@
         var r = document.documentElement;
         if (S.theme === 'system') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', S.theme);
     }
-    function restart() { mode = 'init'; hist = []; net = true; $('#notice').hidden = true; }
+    function restart() { mode = 'init'; hist = []; net = true; }
 
     /* ================= Report Modal Helpers ================= */
     function openReportModal() {
@@ -975,34 +916,90 @@
         if (modal) modal.hidden = true;
     }
 
+    /* ================= Riwayat Pengambilan Data Real ================= */
+    var FLOG_KEY = 'selada-fetchlog-v1', FLOG_MAX = 100;
+    var fetchLog = (function () { try { return JSON.parse(localStorage.getItem(FLOG_KEY) || '[]') || []; } catch (e) { return []; } })();
+    function saveFetchLog() { try { localStorage.setItem(FLOG_KEY, JSON.stringify(fetchLog)); } catch (e) { } }
+    function addFetchLog(rec) { fetchLog.unshift(rec); if (fetchLog.length > FLOG_MAX) fetchLog.length = FLOG_MAX; saveFetchLog(); renderFetchLog(); }
+    function renderFetchLog() {
+        var tb = $('#dbRecentTableBody'); if (!tb) return;
+        if (!fetchLog.length) { tb.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--muted);font-size:12.5px">Belum ada pengambilan data. Klik tombol &ldquo;Ambil Data Real&rdquo; di bagian atas dashboard.</td></tr>'; return; }
+        var ST = { ok: ['Berhasil', '--ok'], empty: ['Belum ada data', '--dry'], fail: ['Gagal', '--bad'] };
+        tb.innerHTML = fetchLog.map(function (f, idx) {
+            var st = ST[f.status] || ST.fail, has = f.status === 'ok';
+            var pump = !has ? '—' : (f.pump === true ? '<span class="pill" style="--z:var(--dry)">Menyala</span>' : (f.pump === false ? '<span class="pill" style="--z:var(--ok)">Mati</span>' : '—'));
+            return '<tr>' +
+                '<td style="font-family:var(--f-mono)">' + (fetchLog.length - idx) + '</td>' +
+                '<td style="font-family:var(--f-mono)">' + fmtT(f.t) + '</td>' +
+                '<td><span class="pill" style="--z:var(' + st[1] + ')" title="' + (f.msg || '').replace(/"/g, '&quot;') + '">' + st[0] + '</span></td>' +
+                '<td style="font-family:var(--f-mono)">' + (has ? fmtT(f.last) : '—') + '</td>' +
+                '<td>' + (has ? '<b>' + num(f.tanah, 0) + ' %</b> ' + pillHTML(zone(f.tanah)) : '—') + '</td>' +
+                '<td>' + (has ? num(tc(f.suhu), 1) + ' ' + tu() : '—') + '</td>' +
+                '<td>' + (has ? num(f.udara, 0) + ' %' : '—') + '</td>' +
+                '<td>' + pump + '</td>' +
+                '<td style="position:sticky;right:0;background:var(--surface);box-shadow:-6px 0 8px -6px rgba(0,0,0,.18)"><button type="button" class="btn ghost small" data-del="' + f.t + '" title="Hapus data ini" aria-label="Hapus data pengambilan ' + fmtT(f.t) + '" style="color:var(--bad);display:inline-flex;align-items:center;gap:4px">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/></svg>Hapus</button></td></tr>';
+        }).join('');
+    }
+    function fullTime(t) { var d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()); }
+    function exportFetchLogXlsx() {
+        if (!fetchLog.length) { toast('Belum ada data riwayat untuk diunduh.'); return; }
+        if (!window.SeladaXlsx) { toast('Pustaka Excel tidak termuat.'); return; }
+        var NAME = { ok: 'Berhasil', empty: 'Belum ada data', fail: 'Gagal' };
+        var rows = [['No', 'Waktu Pengambilan', 'Hasil', 'Keterangan', 'Data Baru', 'Waktu Data Sensor Terakhir', 'Kelembapan Tanah (%)', 'Suhu Udara (°C)', 'Kelembapan Udara (%)', 'Status Pompa']];
+        fetchLog.forEach(function (f, i) {
+            var ok = f.status === 'ok';
+            rows.push([fetchLog.length - i, fullTime(f.t), NAME[f.status] || f.status, f.msg || '', ok ? f.added : '', ok ? fullTime(f.last) : '', ok ? Number(f.tanah) : '', ok ? Number(f.suhu) : '', ok ? Number(f.udara) : '', ok ? (f.pump === true ? 'Menyala' : (f.pump === false ? 'Mati' : '')) : '']);
+        });
+        var d = new Date();
+        SeladaXlsx.download(SeladaXlsx.build(rows, 'Riwayat Pengambilan'), 'riwayat_pengambilan_data_' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes()) + '.xlsx');
+        toast('Excel diunduh: ' + fetchLog.length + ' baris data.');
+    }
+
     /* ================= Bind Events ================= */
     function bind() {
-        $('#retry').addEventListener('click', restart);
 
-        // Dashboard Realtime Refresh Button
+        renderFetchLog();
+        if ($('#dbFetchClear')) $('#dbFetchClear').addEventListener('click', function () { if (!fetchLog.length) return; if (!confirm('Hapus semua ' + fetchLog.length + ' data riwayat pengambilan?')) return; fetchLog = []; saveFetchLog(); renderFetchLog(); toast('Semua riwayat pengambilan data dihapus.'); });
+        if ($('#dbFetchXlsx')) $('#dbFetchXlsx').addEventListener('click', exportFetchLogXlsx);
+        if ($('#dbRecentTableBody')) $('#dbRecentTableBody').addEventListener('click', function (e) {
+            var b = e.target.closest('button[data-del]'); if (!b) return;
+            var t = Number(b.getAttribute('data-del')), i = fetchLog.findIndex(function (f) { return f.t === t; });
+            if (i < 0) return;
+            if (!confirm('Hapus data pengambilan pada ' + fullTime(t) + '?')) return;
+            fetchLog.splice(i, 1); saveFetchLog(); renderFetchLog(); toast('Data pengambilan dihapus.');
+        });
+
+        // Tombol "Ambil Data Real": ambil data sensor terbaru langsung dari Firebase (tanpa data contoh)
         if ($('#dbRefreshBtn')) {
             $('#dbRefreshBtn').addEventListener('click', async function () {
-                var btn = this;
+                var btn = this, svg = btn.querySelector('svg'), label = btn.querySelector('span');
                 btn.disabled = true;
-                var svg = btn.querySelector('svg');
                 if (svg) svg.classList.add('spin-icon');
-                toast('Memperbarui data sensor dashboard realtime...');
+                if (label) label.textContent = 'Mengambil...';
                 try {
-                    var rows = await fetchRows(S.firebase, S.fetchN, 6000);
+                    var rows = await fetchRows(S.firebase, S.fetchN, 10000);
+                    net = true; mode = 'live';
                     if (rows && rows.length) {
+                        var before = hist.length;
                         merge(rows);
-                        net = true;
+                        renderAll();
+                        var r = last();
+                        addFetchLog({ t: Date.now(), status: 'ok', added: hist.length - before, last: r.t, tanah: r.tanah, suhu: r.suhu, udara: r.udara, pump: rowOn(r) });
+                        toast('Data real diambil dari Firebase: ' + (hist.length - before) + ' data baru. Terakhir ' + fmtT(r.t) + ' · Tanah ' + num(r.tanah, 0) + '%, Suhu ' + num(tc(r.suhu), 1) + ' ' + tu() + ', Udara ' + num(r.udara, 0) + '%.');
+                    } else {
+                        renderAll();
+                        addFetchLog({ t: Date.now(), status: 'empty', msg: 'Firebase terhubung, belum ada data sensor dari ESP32.' });
+                        toast('Firebase terhubung, tetapi belum ada data sensor dari ESP32.');
                     }
-                    renderAll();
-                    toast('Data dashboard berhasil diperbarui.');
                 } catch (e) {
-                    renderAll();
-                    toast('Koneksi dashboard siap.');
+                    net = false; renderAll();
+                    addFetchLog({ t: Date.now(), status: 'fail', msg: (e && e.name === 'AbortError' ? 'waktu habis' : (e && e.message) || String(e)) });
+                    toast('Gagal mengambil data real dari Firebase: ' + (e && e.name === 'AbortError' ? 'waktu habis' : (e && e.message) || e) + '. Periksa koneksi internet dan URL Firebase di Pengaturan.');
                 } finally {
-                    setTimeout(function () {
-                        btn.disabled = false;
-                        if (svg) svg.classList.remove('spin-icon');
-                    }, 600);
+                    btn.disabled = false;
+                    if (svg) svg.classList.remove('spin-icon');
+                    if (label) label.textContent = 'Ambil Data Real';
                 }
             });
         }
@@ -1056,6 +1053,11 @@
             renderGallery(); toast('Foto tersimpan di galeri sesi ini.');
         });
         $('#galClear').addEventListener('click', function () { gallery = []; renderGallery(); });
+        $('#galSnapshot').addEventListener('click', function () {
+            var c = grabFrame(); if (!c) return;
+            var t = Date.now(); gallery.unshift({ c: c, t: t }); if (gallery.length > 12) gallery.pop(); renderGallery();
+            downloadFrame(c, t);
+        });
         ['vBr', 'vCt', 'vMir', 'vRot'].forEach(function (id) { $('#' + id).addEventListener('input', applyView); });
         $('#viewReset').addEventListener('click', function () { $('#vBr').value = 100; $('#vCt').value = 100; V.z = 1; V.x = 0; V.y = 0; $('#vMir').checked = false; $('#vRot').checked = false; applyView(); });
 
@@ -1129,7 +1131,6 @@
         $('#setUrl').addEventListener('change', function () { var v = this.value.trim(); if (!v) return; S.firebase = v; save(); restart(); });
         $('#setPoll').addEventListener('change', function () { S.poll = Number(this.value); save(); });
         $('#setFetchN').addEventListener('change', function () { S.fetchN = Number(this.value); save(); restart(); });
-        $('#setDemo').addEventListener('change', function () { S.forceDemo = this.checked; save(); restart(); });
         $('#setUnit').addEventListener('change', function () { S.unit = this.value; save(); renderAll(); });
         $('#setClock').addEventListener('change', function () { S.clock = this.value; save(); renderAll(); });
         $('#setTheme').addEventListener('change', function () { S.theme = this.value; save(); applyTheme(); });
@@ -1274,7 +1275,7 @@
     $('#loginEye').addEventListener('click', function () {
         var i = $('#loginPass'), show = i.type === 'password';
         i.type = show ? 'text' : 'password';
-        this.textContent = show ? 'Sembunyi' : 'Tampil';
+        this.innerHTML = show ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
         this.setAttribute('aria-pressed', String(show));
         this.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
     });
