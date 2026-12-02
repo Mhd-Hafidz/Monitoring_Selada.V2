@@ -187,13 +187,18 @@ def cam_snapshot():
         raise MLError("bad_camera_ip", "IP kamera tidak valid (contoh 192.168.1.23).", status=400)
     if not (addr.is_private or addr.is_loopback):
         raise MLError("bad_camera_ip", "Hanya IP jaringan lokal yang diizinkan.", status=400)
-    try:
-        with urllib.request.urlopen(f"http://{host}/capture", timeout=8) as r:
-            data = r.read()
-    except Exception as e:
-        raise MLError("camera_unreachable", f"Server tidak bisa mengambil foto dari kamera {host}: {e}", status=502)
+    data, err = b"", None
+    for _ in range(4):   # kamera butuh waktu melepas stream sebelum melayani /capture
+        try:
+            with urllib.request.urlopen(f"http://{host}/capture", timeout=8) as r:
+                data = r.read()
+            if data:
+                break
+        except Exception as e:
+            err = e
+        time.sleep(0.6)
     if not data:
-        raise MLError("camera_unreachable", f"Kamera {host} mengirim data kosong.", status=502)
+        raise MLError("camera_unreachable", f"Server tidak bisa mengambil foto dari kamera {host}: {err or 'data kosong'}", status=502)
     return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
