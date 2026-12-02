@@ -289,12 +289,7 @@
     }
     async function classify(image) {
         var blob = image && image.ip ? await fetchCamera(image.ip) : image;
-        var bmp0 = await bitmapOf(blob);
-        if (window.SeladaLettuceGate) {
-            var gate = window.SeladaLettuceGate.analyze(bmp0);
-            if (!gate.pass) { if (bmp0.close) bmp0.close(); throw new E('not_curly_lettuce', 'Gambar ditolak: bukan selada keriting (' + (gate.reasons.join('; ') || 'ciri visual tidak sesuai') + '). Gunakan foto tanaman selada keriting.', { gate: gate }); }
-        }
-        var L = await loadModel(), meta = L.meta, S = meta.img_size, tf = ML.tf(), bmp = bmp0, t = toTensor(bmp, S, false), probs;
+        var L = await loadModel(), meta = L.meta, S = meta.img_size, tf = ML.tf(), bmp = await bitmapOf(blob), t = toTensor(bmp, S, false), probs;
         try {
             if (meta.arch === 'mobilenet') {
                 var base = await loadBase();
