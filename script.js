@@ -583,7 +583,7 @@
     }
 
     /* ================= Kamera ================= */
-    var cam = { mode: 'stream', interval: 3000, run: false, want: false, timer: 0, lastFrame: null, retry: 0, pre: null, watch: 0, live: false };
+    var cam = { mode: 'stream', interval: 3000, run: false, want: false, timer: 0, lastFrame: null, retry: 0, pre: null, watch: 0, live: false, cors: true };
     var camimg = $('#camimg'), camstate = $('#camstate');
     var CAMICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
     function camMsg(title, text) {
@@ -596,9 +596,12 @@
     function portalHost() { return S.portalIp || '192.168.4.1'; }
     function updatePortalLink() { var p = $('#portal'); p.href = 'http://' + portalHost() + '/'; p.textContent = 'Buka portal kamera (' + portalHost() + ')'; p.hidden = false; }
     function camUrl(path) { return 'http://' + S.camIp + path + (path.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now(); }
+    /* Mode CORS agar canvas tidak tainted (bisa diunduh). Jika firmware belum kirim header CORS, otomatis turun ke mode biasa: tampilan tetap jalan. */
+    function camCors(el) { if (cam.cors) el.crossOrigin = 'anonymous'; else el.removeAttribute('crossorigin'); }
     function camOk() { camimg.hidden = false; camstate.hidden = true; $('#livebadge').hidden = false; }
     function camFail() {
         if (cam.run && cam.retry < 6) {
+            if (cam.cors) cam.cors = false;
             cam.retry++; clearTimeout(cam.timer);
             camMsg('Menyambung ulang…', 'Percobaan ' + cam.retry + ' dari 6.');
             cam.timer = setTimeout(function () { if (cam.run) camLoad(); }, 300);
@@ -619,7 +622,7 @@
     }
     function camNextPhoto() {
         if (!cam.run) return;
-        var im = new Image(); cam.pre = im;
+        var im = new Image(); cam.pre = im; camCors(im); camCors(camimg);
         im.decoding = 'async';
         im.onload = function () {
             if (!cam.run || cam.pre !== im) return;
@@ -632,13 +635,14 @@
     function camLoad() {
         clearTimeout(cam.watch);
         if (cam.mode !== 'stream') { camimg.onerror = null; camimg.onload = null; camNextPhoto(); return; }
-        var im = new Image(); cam.pre = im; im.decoding = 'async';
+        var im = new Image(); cam.pre = im; camCors(im); camCors(camimg); im.decoding = 'async';
         function openStream() {
             if (!cam.run) return;
             camimg.onerror = camFail;
             cam.live = false;
             camimg.onload = function () { clearTimeout(cam.watch); cam.live = true; cam.retry = 0; camOk(); };
             camimg.decoding = 'async';
+            camCors(camimg);
             camimg.src = camUrl('/stream');
             cam.watch = setTimeout(function () { if (cam.run && !cam.live) camFail(); }, 5000);
         }
@@ -649,7 +653,7 @@
     }
     function camStart() {
         if (!S.camIp) { camIdle(); return; }
-        camStop(); cam.run = true; cam.want = true; cam.retry = 0; cam.live = false;
+        camStop(); cam.run = true; cam.want = true; cam.retry = 0; cam.live = false; cam.cors = true;
         camMsg('Menghubungkan kamera…', 'Memuat dari ' + S.camIp + '.');
         $('#camOff').hidden = false; updatePortalLink();
         camLoad();
@@ -668,24 +672,46 @@
     var gallery = [];
     function pad2(n) { return (n < 10 ? '0' : '') + n; }
     /* Unduh isi canvas sebagai JPG bernama selada_YYYYMMDD_HHMMSS.jpg */
+    /* Jika canvas tidak bisa diekspor (kamera tanpa CORS), ambil foto yang sama lewat server Python (/api/cam/snapshot). */
+    function proxyShot() {
+        if (!S.camIp || !window.SeladaAPI) return null;
+        var p = fetch(window.SeladaAPI.base() + '/api/cam/snapshot?ip=' + encodeURIComponent(S.camIp), { cache: 'no-store' })
+            .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); });
+        p.catch(function () { });
+        return p;
+    }
+    function markProxy(c) { try { c.getContext('2d').getImageData(0, 0, 1, 1); } catch (e) { c._proxy = proxyShot(); } }
+    function frameBlob(c) {
+        return new Promise(function (res, rej) {
+            try { c.toBlob(function (b) { if (b) res(b); else rej(new Error('kosong')); }, 'image/jpeg', 0.95); } catch (e) { rej(e); }
+        }).catch(function (e) { if (c._proxy) return c._proxy; throw e; });
+    }
+    /* Simpan ke file explorer lewat dialog "Simpan sebagai" (Chrome/Edge); browser lain: unduh biasa ke folder Downloads. */
+    async function saveBlob(blob, name) {
+        if (window.showSaveFilePicker) {
+            try {
+                var h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Gambar JPEG', accept: { 'image/jpeg': ['.jpg'] } }] });
+                var w = await h.createWritable(); await w.write(blob); await w.close();
+                toast('Gambar disimpan: ' + h.name); return;
+            } catch (e) { if (e && e.name === 'AbortError') return; }
+        }
+        var url = URL.createObjectURL(blob), a = document.createElement('a');
+        a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        toast('Gambar tanaman diunduh: ' + name);
+    }
     function downloadFrame(c, t) {
         var d = new Date(t || Date.now()), name = 'selada_' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + '.jpg';
-        try {
-            c.toBlob(function (blob) {
-                if (!blob) { toast('Gambar gagal dibuat untuk diunduh.'); return; }
-                var url = URL.createObjectURL(blob), a = document.createElement('a');
-                a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-                setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-                toast('Gambar tanaman diunduh: ' + name);
-            }, 'image/jpeg', 0.95);
-        } catch (e) {
-            toast('Browser memblokir pengunduhan karena kamera tidak mengizinkan CORS. Aktifkan header Access-Control-Allow-Origin pada firmware ESP32-CAM, atau gunakan klik kanan > simpan gambar.');
-        }
+        frameBlob(c).then(function (blob) { return saveBlob(blob, name); }).catch(function () {
+            toast('Gambar tidak bisa disimpan langsung. Jalankan dashboard lewat server Python (run.bat / run.sh), atau aktifkan CORS di firmware. Foto dibuka di tab baru: klik kanan > simpan gambar.');
+            if (S.camIp) window.open(camUrl('/capture'), '_blank');
+        });
     }
     function grabFrame() {
         if (camimg.hidden || !camimg.naturalWidth) { toast('Belum ada gambar dari kamera. Hubungkan ESP32-CAM terlebih dahulu.'); return null; }
         var c = document.createElement('canvas'); c.width = camimg.naturalWidth; c.height = camimg.naturalHeight;
         try { c.getContext('2d').drawImage(camimg, 0, 0); } catch (e) { toast('Foto gagal diambil.'); return null; }
+        markProxy(c);
         return c;
     }
     function renderGallery() {
@@ -1049,6 +1075,7 @@
             if (camimg.hidden || !camimg.naturalWidth) { toast('Belum ada gambar untuk difoto.'); return; }
             var c = document.createElement('canvas'); c.width = camimg.naturalWidth; c.height = camimg.naturalHeight;
             try { c.getContext('2d').drawImage(camimg, 0, 0); } catch (e) { toast('Foto gagal diambil.'); return; }
+            markProxy(c);
             gallery.unshift({ c: c, t: Date.now() }); if (gallery.length > 12) gallery.pop();
             renderGallery(); toast('Foto tersimpan di galeri sesi ini.');
         });
