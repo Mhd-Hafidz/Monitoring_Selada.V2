@@ -5,7 +5,7 @@ import os
 import time
 from datetime import datetime, timezone
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 
 import config as C
 from config import MLError
@@ -168,6 +168,33 @@ def evaluate_classification():
     if len(yt) != len(yp) or not names:
         raise MLError("bad_request", "y_true, y_pred, dan names harus ada dan sama panjang.", status=400)
     return ok(EV.classification(yt, yp, names))
+
+
+@app.get("/api/cam/snapshot")
+def cam_snapshot():
+    """Ambil foto ESP32-CAM lewat server ini, sehingga browser bisa menyimpannya tanpa header CORS dari kamera.
+    Hanya alamat jaringan lokal yang diizinkan."""
+    import ipaddress
+    import re
+    import urllib.request
+    host = (request.args.get("ip") or "").strip()
+    m = re.fullmatch(r"(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?", host)
+    try:
+        addr = ipaddress.ip_address(m.group(1)) if m else None
+    except ValueError:
+        addr = None
+    if addr is None:
+        raise MLError("bad_camera_ip", "IP kamera tidak valid (contoh 192.168.1.23).", status=400)
+    if not (addr.is_private or addr.is_loopback):
+        raise MLError("bad_camera_ip", "Hanya IP jaringan lokal yang diizinkan.", status=400)
+    try:
+        with urllib.request.urlopen(f"http://{host}/capture", timeout=8) as r:
+            data = r.read()
+    except Exception as e:
+        raise MLError("camera_unreachable", f"Server tidak bisa mengambil foto dari kamera {host}: {e}", status=502)
+    if not data:
+        raise MLError("camera_unreachable", f"Kamera {host} mengirim data kosong.", status=502)
+    return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/cache/reset")
