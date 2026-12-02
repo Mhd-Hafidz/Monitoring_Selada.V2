@@ -675,8 +675,14 @@
     /* Jika canvas tidak bisa diekspor (kamera tanpa CORS), ambil foto yang sama lewat server Python (/api/cam/snapshot). */
     function proxyShot() {
         if (!S.camIp || !window.SeladaAPI) return null;
-        var p = fetch(window.SeladaAPI.base() + '/api/cam/snapshot?ip=' + encodeURIComponent(S.camIp), { cache: 'no-store' })
+        /* Stream menahan ESP32-CAM: lepas video sebentar agar server bisa mengambil /capture, lalu sambungkan lagi. */
+        var wasLive = cam.run && cam.mode === 'stream';
+        if (wasLive) camStop();
+        var back = function () { if (wasLive) camStart(); };
+        var p = new Promise(function (r) { setTimeout(r, wasLive ? 500 : 0); })
+            .then(function () { return fetch(window.SeladaAPI.base() + '/api/cam/snapshot?ip=' + encodeURIComponent(S.camIp), { cache: 'no-store' }); })
             .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); });
+        p.then(back, back);
         p.catch(function () { });
         return p;
     }
@@ -703,8 +709,9 @@
     function downloadFrame(c, t) {
         var d = new Date(t || Date.now()), name = 'selada_' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + '.jpg';
         frameBlob(c).then(function (blob) { return saveBlob(blob, name); }).catch(function () {
-            toast('Gambar tidak bisa disimpan langsung. Jalankan dashboard lewat server Python (run.bat / run.sh), atau aktifkan CORS di firmware. Foto dibuka di tab baru: klik kanan > simpan gambar.');
-            if (S.camIp) window.open(camUrl('/capture'), '_blank');
+            toast(location.protocol === 'https:'
+                ? 'Dashboard dibuka dari https, server Python tidak bisa menjangkau kamera. Jalankan run.bat lalu buka http://localhost:5000.'
+                : 'Gambar gagal disimpan. Pastikan run.bat berjalan dan dashboard dibuka dari http://localhost:5000, atau aktifkan CORS di firmware ESP32-CAM.');
         });
     }
     function grabFrame() {
