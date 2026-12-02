@@ -1,15 +1,11 @@
 """Server pengolahan data Smart Monitoring Selada Keriting (Flask).
 Menjalankan: python app.py  ->  http://localhost:5000  (juga melayani antarmuka web dari folder induk)."""
-import json
 import math
 import os
-import threading
 import time
 from datetime import datetime, timezone
-from urllib.parse import urlparse
 
-import requests as http_requests
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory
 
 import config as C
 from config import MLError
@@ -45,7 +41,7 @@ def ok(payload, status=200):
 def cors(resp):   # halaman bisa dibuka dari file:// atau server statis lain
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     return resp
 
 
@@ -177,96 +173,6 @@ def evaluate_classification():
 @app.post("/api/cache/reset")
 def cache_reset():
     return ok({"removed": DS.reset_cache()})
-
-
-# ---------- Data Pengambilan Permanen Cloud (maks 2000 data) ----------
-CAPTURED_FILE = os.path.join(C.CACHE_DIR, "captured_permanen.json")
-MAX_CAPTURED_ROWS = 2000
-_cap_lock = threading.Lock()
-
-
-def _read_captured():
-    try:
-        with open(CAPTURED_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, list) else []
-    except Exception:  # noqa: BLE001
-        return []
-
-
-def _write_captured(rows):
-    os.makedirs(C.CACHE_DIR, exist_ok=True)
-    tmp = CAPTURED_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(rows[:MAX_CAPTURED_ROWS], f, ensure_ascii=False)
-    os.replace(tmp, CAPTURED_FILE)
-
-
-@app.get("/api/captured")
-def get_captured():
-    with _cap_lock:
-        rows = _read_captured()
-    return ok({"rows": rows, "count": len(rows), "max": MAX_CAPTURED_ROWS})
-
-
-@app.post("/api/captured")
-def add_captured():
-    b = body()
-    row = b.get("row") if isinstance(b.get("row"), dict) else b
-    if not isinstance(row, dict) or "tanah" not in row:
-        raise MLError("bad_request", "Data pengambilan sensor tidak valid.", status=400)
-    rec = {
-        "id": str(row.get("id") or f"cap_{int(time.time() * 1000)}"),
-        "t": int(row.get("t") or time.time() * 1000),
-        "tanah": float(row.get("tanah", 0)),
-        "suhu": float(row.get("suhu", 0)),
-        "udara": float(row.get("udara", 0)),
-        "pump": bool(row.get("pump", False)),
-        "kondisi": str(row.get("kondisi") or ""),
-        "hst": int(row.get("hst", 0)),
-        "maturity": int(row.get("maturity", 0)),
-        "lstm": str(row.get("lstm") or "—"),
-        "cnn": str(row.get("cnn") or "—"),
-        "mode": str(row.get("mode") or "Firebase Cloud"),
-    }
-    with _cap_lock:
-        rows = [r for r in _read_captured() if r.get("id") != rec["id"]]
-        rows.insert(0, rec)
-        if len(rows) > MAX_CAPTURED_ROWS:
-            rows = rows[:MAX_CAPTURED_ROWS]
-        _write_captured(rows)
-    return ok({"row": rec, "count": len(rows), "max": MAX_CAPTURED_ROWS})
-
-
-@app.delete("/api/captured/<rec_id>")
-def delete_captured_one(rec_id):
-    with _cap_lock:
-        rows = [r for r in _read_captured() if str(r.get("id")) != str(rec_id)]
-        _write_captured(rows)
-    return ok({"deleted": rec_id, "count": len(rows)})
-
-
-@app.delete("/api/captured")
-def clear_captured_all():
-    with _cap_lock:
-        _write_captured([])
-    return ok({"cleared": True, "count": 0})
-
-
-@app.get("/api/camera/snapshot")
-def camera_snapshot():
-    ip = (request.args.get("ip") or "").strip().replace("http://", "").replace("https://", "").split("/")[0]
-    if not ip:
-        raise MLError("bad_request", "IP kamera belum diisi.", status=400)
-    parsed = urlparse(f"http://{ip}/capture")
-    if not parsed.hostname:
-        raise MLError("bad_request", "IP kamera tidak valid.", status=400)
-    try:
-        r = http_requests.get(f"http://{ip}/capture", timeout=6)
-        r.raise_for_status()
-        return Response(r.content, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
-    except Exception as e:  # noqa: BLE001
-        raise MLError("camera_unreachable", f"Gagal mengambil snapshot dari ESP32-CAM: {e}", status=502)
 
 
 # ---------- antarmuka web (opsional; folder induk) ----------
