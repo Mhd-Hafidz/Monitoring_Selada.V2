@@ -118,15 +118,15 @@
                 }
             } catch (e) { }
 
-            // Ambil baseline lebar daun dari modul CNN jika tersedia
-            if (window.SeladaLastCNN && window.SeladaLastCNN.leafWidthCm) {
-                baseLeafWidthCm = Number(window.SeladaLastCNN.leafWidthCm) || 10.2;
+            // Ambil baseline lebar daun dari modul CNN jika tersedia & valid selada keriting
+            if (window.SeladaLastCNN && window.SeladaLastCNN.isLettuce !== false && window.SeladaLastCNN.leafWidthCm) {
+                baseLeafWidthCm = Number(window.SeladaLastCNN.leafWidthCm) || 0;
             } else {
                 try {
                     var raw = localStorage.getItem('selada_last_cnn');
                     if (raw) {
                         var c = JSON.parse(raw);
-                        if (c && c.leafWidthCm) baseLeafWidthCm = Number(c.leafWidthCm) || 10.2;
+                        if (c && c.isLettuce !== false && c.leafWidthCm) baseLeafWidthCm = Number(c.leafWidthCm) || 0;
                     }
                 } catch (e) { }
             }
@@ -192,7 +192,7 @@
             if (hstEl) hstEl.textContent = hst;
             if (hintEl) {
                 if (!hasData) {
-                    hintEl.textContent = 'STANDBY: Firebase RTDB aktif terhubung • Wadah 1440 data siap menampung sensor ESP32.';
+                    hintEl.textContent = 'STANDBY: Atur tanggal tanam dan tunggu pembacaan data sensor ESP32.';
                 } else {
                     var daysLeft = target - hst;
                     if (daysLeft > 0) hintEl.textContent = 'Sisa ' + daysLeft + ' hari hingga target panen (' + target + ' HST)';
@@ -247,7 +247,7 @@
                         hum: '0',
                         leafCm: estLeaf,
                         stageInfo: { name: 'STANDBY', color: '--muted', badgeBg: 'rgba(100,116,139,0.18)', badgeColor: '#94a3b8', short: 'STANDBY (0%)' },
-                        recom: 'Belum ada data sensor dari alat ESP32 yang masuk. Wadah buffer 1440 data (siklus 24 jam) siap. Begitu alat mentransmisikan data riil ke Firebase, sistem akan langsung mengkalkulasi prediksi H+' + dNum + ' secara otomatis.'
+                        recom: 'Belum ada data sensor dari alat ESP32 yang masuk. Begitu alat mentransmisikan data riil ke Firebase, sistem akan langsung mengkalkulasi prediksi H+' + dNum + ' secara otomatis.'
                     });
                 });
                 fourDayForecasts = zeroList;
@@ -255,51 +255,61 @@
             }
 
             // KETIKA DATA ALAT SUDAH MASUK (ATAU SIMULASI MANUAL AKTIF):
-            var avgSoil = 70.0, avgTemp = 27.5, avgHum = 72.0;
+            var avgSoil = 0, avgTemp = 0, avgHum = 0;
+            var sourceArr = hist.length > 0 ? hist : (core.captured ? core.captured() : []);
             if (inputSource === 'manual') {
-                avgSoil = Number(simulatedParams.soil) || 70.0;
-                avgTemp = Number(simulatedParams.temp) || 27.5;
-                avgHum  = Number(simulatedParams.hum) || 72.0;
-            } else if (hist.length > 0) {
-                var recent = hist.slice(-Math.min(hist.length, 30));
+                avgSoil = Number(simulatedParams.soil) || 0;
+                avgTemp = Number(simulatedParams.temp) || 0;
+                avgHum  = Number(simulatedParams.hum) || 0;
+            } else if (sourceArr.length > 0) {
+                var recent = sourceArr.slice(-Math.min(sourceArr.length, 30));
                 avgSoil = recent.reduce(function (s, x) { return s + (Number(x.tanah) || 0); }, 0) / recent.length;
                 avgTemp = recent.reduce(function (s, x) { return s + (Number(x.suhu) || 0); }, 0) / recent.length;
                 avgHum  = recent.reduce(function (s, x) { return s + (Number(x.udara) || 0); }, 0) / recent.length;
             }
 
-            var dayConfigs = [
-                { day: 1, basePct: 54, stageName: 'Masa Pertumbuhan', leafInc: 0.0, soilDelta: 0.5, tempDelta: 0.1, humDelta: -0.5 },
-                { day: 2, basePct: 63, stageName: 'Masa Pertumbuhan', leafInc: 1.1, soilDelta: -0.4, tempDelta: -0.2, humDelta: 0.4 },
-                { day: 3, basePct: 78, stageName: 'Mendekati Panen',  leafInc: 2.3, soilDelta: 0.2, tempDelta: -0.4, humDelta: 1.0 },
-                { day: 4, basePct: 92, stageName: 'Siap Panen Optimal', leafInc: 3.8, soilDelta: -0.5, tempDelta: -0.6, humDelta: 0.5 }
-            ];
+            // Hitung tren perubahan sensor aktual dari pembacaan terbaru
+            var soilTrend = 0, tempTrend = 0, humTrend = 0;
+            if (inputSource !== 'manual' && sourceArr.length >= 4) {
+                var half = Math.floor(sourceArr.length / 2);
+                var early = sourceArr.slice(0, half), late = sourceArr.slice(half);
+                var mEarlyS = early.reduce(function (s, x) { return s + Number(x.tanah || 0); }, 0) / early.length;
+                var mLateS  = late.reduce(function (s, x) { return s + Number(x.tanah || 0); }, 0) / late.length;
+                var mEarlyT = early.reduce(function (s, x) { return s + Number(x.suhu || 0); }, 0) / early.length;
+                var mLateT  = late.reduce(function (s, x) { return s + Number(x.suhu || 0); }, 0) / late.length;
+                var mEarlyH = early.reduce(function (s, x) { return s + Number(x.udara || 0); }, 0) / early.length;
+                var mLateH  = late.reduce(function (s, x) { return s + Number(x.udara || 0); }, 0) / late.length;
+                soilTrend = Math.max(-2.0, Math.min(2.0, (mLateS - mEarlyS) * 0.2));
+                tempTrend = Math.max(-1.0, Math.min(1.0, (mLateT - mEarlyT) * 0.2));
+                humTrend  = Math.max(-2.0, Math.min(2.0, (mLateH - mEarlyH) * 0.2));
+            }
 
             var list = [];
-            dayConfigs.forEach(function (cfg) {
-                var dNum = cfg.day;
+            [1, 2, 3, 4].forEach(function (dNum) {
                 var today = new Date();
                 today.setDate(today.getDate() + dNum);
                 var dateStr = today.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
                 var fullDateStr = today.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
                 var futHst = Math.min(harvestDay, hst + dNum);
-                var pct = cfg.basePct;
+                var pct = (hst > 0 || inputSource === 'manual') ? Math.round(getMaturity(futHst)) : 0;
                 var stInfo = stageInfo(pct);
 
-                var sSoil = (avgSoil + cfg.soilDelta).toFixed(1);
-                var sTemp = (avgTemp + cfg.tempDelta).toFixed(1);
-                var sHum  = (avgHum  + cfg.humDelta).toFixed(1);
-                var estLeaf = (cardWidths[dNum] !== null && cardWidths[dNum] !== undefined) ? Number(cardWidths[dNum]).toFixed(1) : (baseLeafWidthCm + cfg.leafInc).toFixed(1);
+                var sSoil = Math.max(0, Math.min(100, avgSoil + soilTrend * dNum)).toFixed(1);
+                var sTemp = Math.max(0, avgTemp + tempTrend * dNum).toFixed(1);
+                var sHum  = Math.max(0, Math.min(100, avgHum + humTrend * dNum)).toFixed(1);
+                var projLeaf = baseLeafWidthCm > 0 ? Math.min(18.0, baseLeafWidthCm + dNum * 0.45) : (pct > 0 ? Math.min(16.0, (pct / 100) * 15.0) : 0);
+                var estLeaf = (cardWidths[dNum] !== null && cardWidths[dNum] !== undefined) ? Number(cardWidths[dNum]).toFixed(1) : projLeaf.toFixed(1);
 
                 var recom = '';
-                if (dNum === 1) {
-                    recom = 'Fase pembentukan vegetatif aktif. Sirkulasi air dan nutrisi aktif. Pastikan kelembapan tanah terjaga 65%–78%.';
-                } else if (dNum === 2) {
-                    recom = 'Pertumbuhan luas permukaan daun meningkat tajam. Lakukan pemantauan suhu agar daun muda tidak layu.';
-                } else if (dNum === 3) {
-                    recom = 'Tanaman selada keriting mendekati bobot panen komersial. Atur irigasi proporsional untuk mencegah kebusukan daun bawah.';
+                if (pct === 0) {
+                    recom = 'Atur Tanggal Tanam untuk menghitung proyeksi kesiapan panen HST secara akurat dari data sensor realtime.';
+                } else if (pct < STAGE1_MAX) {
+                    recom = 'Fase pembentukan vegetatif aktif (' + pct + '%). Pastikan kelembapan tanah terjaga 65%–78%.';
+                } else if (pct < STAGE2_MAX) {
+                    recom = 'Mendekati masa panen (' + pct + '%). Atur irigasi proporsional agar daun selada keriting tetap renyah.';
                 } else {
-                    recom = 'Selada keriting mencapai kesiapan panen prima (92%). Klorofil dan krop mekar paripurna. Jadwalkan panen pagi hari.';
+                    recom = 'Selada keriting mencapai kesiapan panen optimal (' + pct + '%). Jadwalkan panen pagi hari.';
                 }
 
                 list.push({
@@ -308,7 +318,7 @@
                     fullDateStr: fullDateStr,
                     hst: futHst,
                     pct: pct,
-                    stageName: cfg.stageName,
+                    stageName: stInfo.name,
                     svgIcon: getBotanicalSvgForDay(dNum),
                     soil: sSoil,
                     temp: sTemp,
@@ -436,7 +446,7 @@
                 var hist = core.hist() || [];
                 var hasRealData = (inputSource === 'manual') || (hist.length > 0);
                 if (!hasRealData) {
-                    srcText.textContent = 'STANDBY: Wadah 1440 Data Siap (Menunggu ESP32)';
+                    srcText.textContent = 'STANDBY (Menunggu Data Asli ESP32)';
                 } else {
                     srcText.textContent = inputSource === 'manual'
                         ? 'Simulasi Manual (HST ' + getHST() + '/' + harvestDay + ')'
@@ -502,7 +512,7 @@
                 outZero += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + Y(0).toFixed(1) + '" y2="' + Y(0).toFixed(1) + '" stroke="#22c55e" stroke-width="2.5"/>';
                 outZero += '<circle cx="' + m.l + '" cy="' + Y(0).toFixed(1) + '" r="5" fill="#22c55e"/>';
                 outZero += '<text x="' + (w / 2) + '" y="' + (h / 2 - 10) + '" text-anchor="middle" fill="var(--muted)" font-size="12">📡 Firebase RTDB Aktif (STANDBY)</text>';
-                outZero += '<text x="' + (w / 2) + '" y="' + (h / 2 + 10) + '" text-anchor="middle" fill="#94a3b8" font-size="11">Wadah buffer 1440 data siap (0 / 1440). Belum ada data sensor masuk. Menunggu ESP32…</text>';
+                outZero += '<text x="' + (w / 2) + '" y="' + (h / 2 + 10) + '" text-anchor="middle" fill="#94a3b8" font-size="11">Belum ada data sensor masuk. Menunggu ESP32…</text>';
                 host.innerHTML = '<svg width="100%" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Kurva kematangan standby">' + outZero + '</svg>';
                 return;
             }
@@ -583,7 +593,7 @@
             var hasRealData = (inputSource === 'manual') || (hist.length > 0);
 
             if ($('#lstmModalDayTitle')) $('#lstmModalDayTitle').textContent = hasRealData ? ('Detail Prediksi Hari +' + d.day + ' (' + d.dateStr + ')') : ('Detail Prediksi Hari +' + d.day + ' (STANDBY)');
-            if ($('#lstmModalDaySub')) $('#lstmModalDaySub').textContent = hasRealData ? 'Estimasi parameter agronomis & kesiapan panen selada keriting' : 'Status: STANDBY • Wadah buffer 1440 data siap menampung sensor ESP32';
+            if ($('#lstmModalDaySub')) $('#lstmModalDaySub').textContent = hasRealData ? 'Estimasi parameter agronomis & kesiapan panen selada keriting' : 'Status: STANDBY • Menunggu sensor ESP32';
 
             if ($('#lstmMdlIcon')) $('#lstmMdlIcon').innerHTML = d.svgIcon;
             if ($('#lstmMdlStageBadge')) {
@@ -791,6 +801,14 @@
                     setTimeout(function () {
                         if (svg) svg.classList.remove('spin-icon');
                     }, 600);
+                });
+            }
+
+            // Tombol Ambil Gambar di Atas LSTM
+            var btnSnapLstm = $('#lstmSnapshotBtn');
+            if (btnSnapLstm) {
+                btnSnapLstm.addEventListener('click', function () {
+                    if (window.SeladaSnapshot) window.SeladaSnapshot.capturePage('lstm', core);
                 });
             }
 
