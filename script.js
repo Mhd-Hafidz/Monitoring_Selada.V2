@@ -917,8 +917,20 @@
     }
 
     /* ================= Riwayat Pengambilan Data Real ================= */
-    var FLOG_KEY = 'selada-fetchlog-v1', FLOG_MAX = 100;
+    var FLOG_KEY = 'selada-fetchlog-v1', FLOG_MAX = 1000;
     var fetchLog = (function () { try { return JSON.parse(localStorage.getItem(FLOG_KEY) || '[]') || []; } catch (e) { return []; } })();
+    // Masukkan riwayat awal dari Excel satu kali per browser, tanpa menimpa atau menggandakan data yang ada
+    (function () {
+        var SEED_KEY = 'selada-fetchlog-seed-20261202', seed = window.SELADA_RIWAYAT_AWAL || [];
+        try {
+            if (localStorage.getItem(SEED_KEY)) return;
+        } catch (e) { }
+        var ada = {};
+        fetchLog.forEach(function (f) { ada[Math.floor(f.t / 1000)] = true; });
+        fetchLog = fetchLog.concat(seed.filter(function (f) { return !ada[f.t / 1000]; }))
+            .sort(function (a, b) { return b.t - a.t; }).slice(0, FLOG_MAX);
+        try { localStorage.setItem(FLOG_KEY, JSON.stringify(fetchLog)); localStorage.setItem(SEED_KEY, '1'); } catch (e) { }
+    })();
     function saveFetchLog() { try { localStorage.setItem(FLOG_KEY, JSON.stringify(fetchLog)); } catch (e) { } }
     function addFetchLog(rec) { fetchLog.unshift(rec); if (fetchLog.length > FLOG_MAX) fetchLog.length = FLOG_MAX; saveFetchLog(); renderFetchLog(); }
     function renderFetchLog() {
