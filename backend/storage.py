@@ -32,7 +32,7 @@ def _connect():
     return con
 
 
-def save(jenis, data, firebase_url, key=None):
+def save(jenis, data, firebase_url, key=None, waktu=None):
     """Simpan satu hasil. key = bagian data penentu duplikat (default: seluruh data).
     Kegagalan simpan hanya dicatat, tidak menggagalkan respons API."""
     global last_error
@@ -40,7 +40,7 @@ def save(jenis, data, firebase_url, key=None):
         raw = json.dumps(data, ensure_ascii=False, allow_nan=False)
         basis = json.dumps(data if key is None else key, sort_keys=True)
         rid = hashlib.sha1(f"{jenis}|{firebase_url}|{basis}".encode()).hexdigest()[:20]
-        now = datetime.now(timezone.utc).isoformat()
+        now = waktu or datetime.now(timezone.utc).isoformat()
         with closing(_connect()) as con, con:
             con.execute("INSERT OR IGNORE INTO hasil (id, jenis, waktu, firebase_url, data) VALUES (?,?,?,?,?)",
                         (rid, jenis, now, firebase_url, raw))
